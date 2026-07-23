@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>uptime — server hub</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+  <div class="prompt-bar">
+    <span class="sym">$</span>
+    <span class="host">server-hub</span>
+    <span class="path">~/overview</span>
+    <span class="cursor"></span>
+    <div class="meta-right">
+      <span id="timestamp">—</span>
+    </div>
+  </div>
+
+  <div class="grid" id="cards">
+    {% for s in servers %}
+    <a class="server-card" id="card-{{ s.id }}" href="/host/{{ s.id }}">
+      <div class="card-head">
+        <span class="card-name">{{ s.name }}</span>
+        <span class="os-badge">{{ s.os }}</span>
+      </div>
+      <div class="sub-stat"><span class="status-dot" id="dot-{{ s.id }}"></span><span id="status-{{ s.id }}">checking…</span></div>
+      <div class="card-metrics" id="metrics-{{ s.id }}"></div>
+      <div class="card-offline-msg" id="offline-msg-{{ s.id }}" style="display:none;"></div>
+    </a>
+    {% endfor %}
+  </div>
+
+  <footer>polling /api/overview every 5s · click a server for full detail</footer>
+
+<script>
+function pct_class(p) {
+  if (p >= 85) return 'crit';
+  if (p >= 65) return 'warn';
+  return 'ok';
+}
+
+function metricBlock(label, value, cls) {
+  return `<div>
+    <div class="card-metric-label">${label}</div>
+    <div class="card-metric-value ${cls}">${value}</div>
+  </div>`;
+}
+
+async function tick() {
+  document.getElementById('timestamp').textContent = new Date().toLocaleTimeString();
+  let d;
+  try {
+    const res = await fetch('/api/overview');
+    d = await res.json();
+  } catch (e) {
+    return;
+  }
+
+  d.servers.forEach(s => {
+    const dot = document.getElementById('dot-' + s.id);
+    const status = document.getElementById('status-' + s.id);
+    const card = document.getElementById('card-' + s.id);
+    const metrics = document.getElementById('metrics-' + s.id);
+    const offlineMsg = document.getElementById('offline-msg-' + s.id);
+
+    if (s.status === 'online') {
+      dot.className = 'status-dot online';
+      status.textContent = `${s.hostname || s.name} · up ${s.uptime || '—'}`;
+      card.classList.remove('card-offline');
+      offlineMsg.style.display = 'none';
+      metrics.style.display = 'grid';
+      metrics.innerHTML =
+        metricBlock('CPU', s.cpu_percent.toFixed(1) + '%', pct_class(s.cpu_percent)) +
+        metricBlock('MEM', s.mem_percent.toFixed(1) + '%', pct_class(s.mem_percent)) +
+        metricBlock('DISK', s.disk_percent.toFixed(1) + '%', pct_class(s.disk_percent));
+    } else {
+      dot.className = 'status-dot offline';
+      status.textContent = 'offline / unreachable';
+      card.classList.add('card-offline');
+      metrics.style.display = 'none';
+      offlineMsg.style.display = 'block';
+      offlineMsg.textContent = s.error || 'could not reach agent';
+    }
+  });
+}
+
+tick();
+setInterval(tick, 5000);
+</script>
+</body>
+</html>

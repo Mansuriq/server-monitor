@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>uptime — server monitor</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 5px 8px;
+    border-radius: 3px;
+  }
+  .filter-bar input { flex: 1; min-width: 160px; }
+  .filter-bar button {
+    background: #163d0f;
+    border: 1px solid var(--green);
+    color: var(--green);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 5px 12px;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .filter-bar button:hover { background: #1d4f13; }
+  .history-meta { color: var(--fg-dim); font-size: 11px; margin-bottom: 10px; }
+  .cat-file { color: #7fb3ff; }
+  .cat-security { color: var(--amber); }
+  #fs-table td.path { color: var(--fg); word-break: break-all; }
+  #fs-table td.detail { color: var(--fg-dim); word-break: break-all; }
+  #fs-table td.time { color: var(--fg-dim); white-space: nowrap; }
+
+  footer {
+    margin-top: 20px;
+    color: var(--fg-dim);
+    font-size: 11px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+  <div class="prompt-bar">
+    <a class="back" href="/">&larr; all servers</a>
+    <span class="sym">$</span>
+    <span class="host" id="hostname">connecting…</span>
+    <span class="path">~/{{ server.name }}</span>
+    <span class="cursor"></span>
+    <div class="meta-right">
+      uptime <span class="uptime-val" id="uptime">—</span><br>
+      <span id="timestamp">—</span>
+    </div>
+  </div>
+
+  <div class="grid">
+
+    <div class="panel">
+      <h2>CPU <span id="cpu-count">—</span></h2>
+      <div class="big-stat" id="cpu-percent">—</div>
+      <div class="sub-stat">load avg <span id="load-avg">— / — / —</span></div>
+      <div class="core-eq" id="core-eq"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Memory</h2>
+      <div class="big-stat" id="mem-percent">—</div>
+      <div class="sub-stat" id="mem-detail">— / —</div>
+      <div class="meter" id="mem-meter"><div style="width:0%"></div></div>
+      <div class="sub-stat" style="margin-top:8px;">swap <span id="swap-detail">—</span></div>
+    </div>
+
+    <div class="panel">
+      <h2>Network I/O</h2>
+      <div class="sub-stat">↓ recv</div>
+      <div class="big-stat" id="net-recv" style="font-size:22px;">—</div>
+      <div class="sub-stat">↑ sent</div>
+      <div class="big-stat" id="net-sent" style="font-size:22px;">—</div>
+      <div class="sub-stat" id="net-conn">connections: —</div>
+    </div>
+
+    <div class="panel">
+      <h2>Disk I/O</h2>
+      <div class="sub-stat">read</div>
+      <div class="big-stat" id="disk-read" style="font-size:22px;">—</div>
+      <div class="sub-stat">write</div>
+      <div class="big-stat" id="disk-write" style="font-size:22px;">—</div>
+    </div>
+
+    <div class="panel">
+      <h2>CPU HISTORY (last ~4 min)</h2>
+      <canvas class="spark" id="spark-cpu"></canvas>
+    </div>
+
+    <div class="panel">
+      <h2>MEMORY HISTORY</h2>
+      <canvas class="spark" id="spark-mem"></canvas>
+    </div>
+
+    <div class="panel">
+      <h2>Disk usage</h2>
+      <div id="disk-list"></div>
+    </div>
+
+    <div class="panel full-width">
+      <h2>Top processes by CPU <span id="proc-total"></span></h2>
+      <table>
+        <thead><tr><th>PID</th><th>Name</th><th>User</th><th>CPU %</th><th>Mem %</th></tr></thead>
+        <tbody id="proc-table"></tbody>
+      </table>
+    </div>
+
+    <div class="panel full-width">
+      <h2>Filesystem activity <span class="watch-path" id="watch-path">watching —</span></h2>
+      <table id="fs-table">
+        <thead><tr><th>Time</th><th>Event</th><th>Path</th><th>Detail</th></tr></thead>
+        <tbody id="fs-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="panel full-width">
+      <h2>Security events</h2>
+      <table id="sec-table">
+        <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
+        <tbody id="sec-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="panel full-width">
+      <h2>Event history <span class="watch-path" id="retention-note"></span></h2>
+      <div class="filter-bar">
+        <select id="hist-category">
+          <option value="all">all categories</option>
+          <option value="file">filesystem</option>
+          <option value="security">security</option>
+        </select>
+        <select id="hist-type"><option value="all">all types</option></select>
+        <select id="hist-range">
+          <option value="1h">last hour</option>
+          <option value="24h">last 24 hours</option>
+          <option value="7d" selected>last 7 days</option>
+          <option value="all">entire retention</option>
+        </select>
+        <input id="hist-search" type="text" placeholder="search path / detail…">
+        <button id="hist-search-btn">search</button>
+      </div>
+      <div class="history-meta" id="history-meta"></div>
+      <table id="hist-table">
+        <thead><tr><th>Time</th><th>Category</th><th>Event</th><th>Path</th><th>Detail</th></tr></thead>
+        <tbody id="hist-tbody"></tbody>
+      </table>
+    </div>
+
+  </div>
+
+  <footer>polling /api/metrics every 3s · Ctrl+C has no effect here</footer>
+
+<script>
+function pct_class(p) {
+  if (p >= 85) return 'crit';
+  if (p >= 65) return 'warn';
+  return 'ok';
+}
+
+function drawSpark(canvas, data, color) {
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+  if (!data.length) return;
+  const max = Math.max(...data, 1);
+  const step = w / Math.max(data.length - 1, 1);
+  ctx.beginPath();
+  data.forEach((v, i) => {
+    const x = i * step;
+    const y = h - (v / max) * (h - 4) - 2;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+  ctx.fillStyle = color + '22';
+  ctx.fill();
+}
+
+async function tick() {
+  let d;
+  try {
+    const res = await fetch('/api/host/{{ server.id }}/metrics');
+    d = await res.json();
+  } catch (e) {
+    document.getElementById('hostname').textContent = 'disconnected';
+    return;
+  }
+
+  document.getElementById('hostname').textContent = d.hostname;
+  document.getElementById('uptime').textContent = d.uptime;
+  document.getElementById('timestamp').textContent = d.timestamp;
+
+  // CPU
+  const cpuP = d.cpu.percent;
+  const cpuEl = document.getElementById('cpu-percent');
+  cpuEl.textContent = cpuP.toFixed(1) + '%';
+  cpuEl.className = 'big-stat ' + pct_class(cpuP);
+  document.getElementById('cpu-count').textContent = d.cpu.count + ' cores';
+  document.getElementById('load-avg').textContent =
+    d.cpu.load1 === null ? 'n/a (Windows)' : `${d.cpu.load1} / ${d.cpu.load5} / ${d.cpu.load15}`;
+
+  const eq = document.getElementById('core-eq');
+  eq.innerHTML = '';
+  d.cpu.per_core.forEach(v => {
+    const bar = document.createElement('div');
+    bar.className = 'core';
+    bar.style.height = Math.max(v, 2) + '%';
+    bar.style.background = v >= 85 ? 'var(--red)' : v >= 65 ? 'var(--amber)' : 'var(--green)';
+    eq.appendChild(bar);
+  });
+
+  // Memory
+  const memP = d.memory.percent;
+  const memEl = document.getElementById('mem-percent');
+  memEl.textContent = memP.toFixed(1) + '%';
+  memEl.className = 'big-stat ' + pct_class(memP);
+  document.getElementById('mem-detail').textContent = `${d.memory.used_h} / ${d.memory.total_h}`;
+  const memMeter = document.getElementById('mem-meter');
+  memMeter.className = 'meter ' + (pct_class(memP) === 'ok' ? '' : pct_class(memP));
+  memMeter.firstElementChild.style.width = memP + '%';
+  document.getElementById('swap-detail').textContent =
+    d.memory.swap_total ? `${d.memory.swap_percent.toFixed(1)}%` : 'none configured';
+
+  // Network / Disk IO
+  document.getElementById('net-recv').textContent = d.network.recv_rate_h;
+  document.getElementById('net-sent').textContent = d.network.sent_rate_h;
+  document.getElementById('net-conn').textContent = 'connections: ' + (d.network.connections ?? 'n/a');
+  document.getElementById('disk-read').textContent = d.disk_io.read_rate_h;
+  document.getElementById('disk-write').textContent = d.disk_io.write_rate_h;
+
+  // Sparklines
+  drawSpark(document.getElementById('spark-cpu'), d.history.cpu, '#4af626');
+  drawSpark(document.getElementById('spark-mem'), d.history.mem, '#ffb454');
+
+  // Disk usage list
+  const diskList = document.getElementById('disk-list');
+  diskList.innerHTML = '';
+  d.disks.forEach(p => {
+    const row = document.createElement('div');
+    row.className = 'disk-row';
+    const cls = pct_class(p.percent);
+    row.innerHTML = `
+      <div class="disk-label"><span>${p.mountpoint}</span><span>${p.used_h} / ${p.total_h}</span></div>
+      <div class="meter ${cls === 'ok' ? '' : cls}"><div style="width:${p.percent}%"></div></div>
+    `;
+    diskList.appendChild(row);
+  });
+
+  // Process table
+  document.getElementById('proc-total').textContent = `(${d.processes.total} total)`;
+  const tbody = document.getElementById('proc-table');
+  tbody.innerHTML = '';
+  d.processes.top_cpu.forEach(p => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="pid">${p.pid}</td>
+      <td>${p.name ?? '—'}</td>
+      <td>${p.username ?? '—'}</td>
+      <td>${(p.cpu_percent ?? 0).toFixed(1)}</td>
+      <td>${(p.memory_percent ?? 0).toFixed(1)}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+async function tickFiles() {
+  let d;
+  try {
+    const res = await fetch('/api/host/{{ server.id }}/file-events');
+    d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || 'request failed');
+  } catch (e) {
+    document.getElementById('watch-path').textContent = 'unavailable';
+    document.getElementById('fs-tbody').innerHTML =
+      '<tr><td colspan="4" class="detail">could not reach this agent\'s file-events endpoint</td></tr>';
+    return;
+  }
+  document.getElementById('watch-path').textContent = 'watching ' + d.watch_dir;
+  const tbody = document.getElementById('fs-tbody');
+  tbody.innerHTML = '';
+  d.events.slice(0, 25).forEach(e => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="time">${e.time}</td>
+      <td><span class="tag tag-${e.type}">${e.type}</span></td>
+      <td class="path">${e.path}</td>
+      <td class="detail">${e.detail || ''}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+  if (d.events.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" class="detail">no changes observed yet</td></tr>';
+  }
+}
+
+async function tickSecurity() {
+  let d;
+  try {
+    const res = await fetch('/api/host/{{ server.id }}/security-events');
+    d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || 'request failed');
+  } catch (e) {
+    document.getElementById('sec-tbody').innerHTML =
+      '<tr><td colspan="3" class="detail">could not reach this agent\'s security-events endpoint</td></tr>';
+    return;
+  }
+  const tbody = document.getElementById('sec-tbody');
+  tbody.innerHTML = '';
+  d.events.slice(0, 25).forEach(e => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="time">${e.time}</td>
+      <td><span class="tag tag-${e.type}">${e.type.replace(/_/g, ' ')}</span></td>
+      <td class="detail">${e.detail || ''}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+  if (d.events.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="3" class="detail">no security events observed yet</td></tr>';
+  }
+}
+
+async function loadEventTypes() {
+  try {
+    const res = await fetch('/api/host/{{ server.id }}/events/types');
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || 'request failed');
+    const sel = document.getElementById('hist-type');
+    const current = sel.value;
+    sel.innerHTML = '<option value="all">all types</option>';
+    d.types.forEach(t => {
+      const opt = document.createElement('option');
+      opt.value = t.type;
+      opt.textContent = `${t.category} · ${t.type.replace(/_/g, ' ')}`;
+      sel.appendChild(opt);
+    });
+    sel.value = current || 'all';
+  } catch (e) { /* non-fatal - dropdown just stays as-is */ }
+}
+
+async function searchHistory() {
+  const category = document.getElementById('hist-category').value;
+  const type = document.getElementById('hist-type').value;
+  const range = document.getElementById('hist-range').value;
+  const q = document.getElementById('hist-search').value.trim();
+  const params = new URLSearchParams({ category, type, range, limit: '300' });
+  if (q) params.set('q', q);
+
+  let d;
+  try {
+    const res = await fetch('/api/host/{{ server.id }}/events/history?' + params.toString());
+    d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || 'request failed');
+  } catch (e) {
+    document.getElementById('retention-note').textContent = '';
+    document.getElementById('history-meta').textContent = 'could not reach this agent';
+    document.getElementById('hist-tbody').innerHTML =
+      '<tr><td colspan="5" class="detail">could not reach this agent\'s event-history endpoint</td></tr>';
+    return;
+  }
+  document.getElementById('retention-note').textContent = `retaining ${d.retention_days} days`;
+  document.getElementById('history-meta').textContent = `${d.count} result${d.count === 1 ? '' : 's'}`;
+  const tbody = document.getElementById('hist-tbody');
+  tbody.innerHTML = '';
+  d.events.forEach(e => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="time">${e.time}</td>
+      <td class="cat-${e.category}">${e.category}</td>
+      <td><span class="tag tag-${e.type}">${e.type.replace(/_/g, ' ')}</span></td>
+      <td class="path">${e.path || ''}</td>
+      <td class="detail">${e.detail || ''}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+  if (d.events.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="detail">no matching events in this range</td></tr>';
+  }
+}
+
+document.getElementById('hist-search-btn').addEventListener('click', searchHistory);
+document.getElementById('hist-search').addEventListener('keydown', e => { if (e.key === 'Enter') searchHistory(); });
+document.getElementById('hist-category').addEventListener('change', searchHistory);
+document.getElementById('hist-range').addEventListener('change', searchHistory);
+document.getElementById('hist-type').addEventListener('change', searchHistory);
+
+tick();
+tickFiles();
+tickSecurity();
+loadEventTypes();
+searchHistory();
+setInterval(tick, 3000);
+setInterval(tickFiles, 2000);
+setInterval(tickSecurity, 3000);
+setInterval(loadEventTypes, 30000);
+</script>
+</body>
+</html>

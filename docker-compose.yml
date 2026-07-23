@@ -1,0 +1,50 @@
+# Server Monitor - local Docker setup
+#
+# Run: docker compose up --build
+#
+# This brings up:
+#   - agent  -> http://localhost:5000   (monitors THIS machine, containerized)
+#   - hub    -> http://localhost:8080   (polls agent(s), overview + drill-down UI)
+#
+# For a real multi-server deployment, you'd instead run the "agent" service
+# (built from ./agent) on each physical/virtual machine you want to monitor,
+# and only the "hub" service centrally - see the top-level README.
+
+services:
+  agent:
+    build: ./agent
+    container_name: monitor-agent
+    ports:
+      - "5000:5000"
+    environment:
+      - MONITOR_WATCH_DIR=/watch
+      - PROCFS_PATH=/host/proc
+    volumes:
+      # Mount host /proc so psutil reports the HOST's real CPU/memory/process
+      # stats, not just this container's own tiny slice. Read-only.
+      - /proc:/host/proc:ro
+      # Pick whatever host directory you actually want filesystem-activity
+      # monitoring on - defaults to your home directory here as an example.
+      - ${HOME}:/watch:ro
+      # Gives the security-event watcher (journalctl) access to the host's
+      # systemd journal. Omit this mount (and MONITOR_DB stays in-container)
+      # if you don't need security-event monitoring in the container.
+      - /var/log/journal:/var/log/journal:ro
+    # Host PID namespace lets psutil see host processes/stats instead of
+    # just the container's own. This is a broad permission grant - only use
+    # it on machines you trust the container image to run on.
+    pid: host
+    restart: unless-stopped
+
+  hub:
+    build: ./hub
+    container_name: monitor-hub
+    ports:
+      - "8080:8080"
+    volumes:
+      # Your real server list - copy hub/servers.json.example to
+      # hub/servers.json and fill in real URLs before starting.
+      - ./hub/servers.json:/app/servers.json:ro
+    depends_on:
+      - agent
+    restart: unless-stopped

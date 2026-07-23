@@ -1,0 +1,21 @@
+[Unit]
+Description=Server Monitoring Dashboard
+After=network.target
+
+[Service]
+Type=simple
+# Adjust User and WorkingDirectory to match where you deployed the app
+User=%i
+WorkingDirectory=/opt/server-monitor
+Environment="PATH=/opt/server-monitor/venv/bin"
+# Uncomment and set to watch a specific directory (defaults to the run user's home dir):
+# Environment="MONITOR_WATCH_DIR=/var/www"
+# Single worker only: CPU/memory history and filesystem events are held in
+# in-process memory, so multiple gunicorn workers would each show a different,
+# incomplete slice of the data.
+ExecStart=/opt/server-monitor/venv/bin/gunicorn -w 1 -b 0.0.0.0:5000 app:app
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

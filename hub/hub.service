@@ -1,0 +1,15 @@
+[Unit]
+Description=Server Monitor Hub
+After=network.target
+
+[Service]
+Type=simple
+User=admin
+WorkingDirectory=/opt/server-monitor-hub
+Environment="PATH=/opt/server-monitor-hub/venv/bin"
+ExecStart=/opt/server-monitor-hub/venv/bin/gunicorn -w 1 -b 0.0.0.0:6000 hub:app
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
